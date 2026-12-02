@@ -1,0 +1,28 @@
+name: Dispatch Pages deployments
+
+on:
+  workflow_call:
+    inputs:
+      targets:
+        description: JSON array of Pages repository names
+        required: true
+        type: string
+    secrets:
+      dispatch_token:
+        required: true
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        repository: ${{ fromJSON(inputs.targets) }}
+    steps:
+    - name: Trigger Pages workflow
+      env:
+        GH_TOKEN: ${{ secrets.dispatch_token }}
+        TARGET_REPO: ${{ matrix.repository }}
+      run: gh workflow run pages.yml --repo "rageofmages/$TARGET_REPO" --ref master

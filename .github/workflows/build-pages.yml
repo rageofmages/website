@@ -1,0 +1,91 @@
+name: Build and deploy Pages
+
+on:
+  workflow_call:
+    inputs:
+      section:
+        description: Site section to build
+        required: true
+        type: string
+      locale:
+        description: Site language to build
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SITE_SECTION: ${{ inputs.section }}
+      SITE_LOCALE: ${{ inputs.locale }}
+    steps:
+    - name: Validate build target
+      run: |
+        case "$SITE_SECTION" in
+          website|atlas|citadel|crystal) ;;
+          *) echo "Unknown site section" >&2; exit 1 ;;
+        esac
+        case "$SITE_LOCALE" in
+          en|ru) ;;
+          *) echo "Unknown site locale" >&2; exit 1 ;;
+        esac
+
+    - name: Check out the website
+      uses: actions/checkout@v7
+      with:
+        repository: rageofmages/website
+        ref: master
+        path: website
+        persist-credentials: false
+
+    - name: Check out workstream content
+      if: inputs.section != 'website'
+      uses: actions/checkout@v7
+      with:
+        repository: ${{ format('rageofmages/{0}', inputs.section) }}
+        ref: master
+        path: ${{ inputs.section }}
+        persist-credentials: false
+
+    - name: Set up Node
+      uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: website/package-lock.json
+
+    - name: Ensure Pandoc is available
+      run: |
+        if ! command -v pandoc >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pandoc
+        fi
+
+    - name: Install dependencies
+      working-directory: website
+      run: npm ci
+
+    - name: Build the site
+      working-directory: website
+      run: npm run build
+
+    - name: Upload Pages artifact
+      uses: actions/upload-pages-artifact@v5
+      with:
+        path: website/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@v5

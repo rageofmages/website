@@ -1,0 +1,259 @@
+---
+interface Props {
+  lang: 'en' | 'ru';
+  brand: string;
+  homeHref: string;
+  title: string;
+  navigation: Array<{ label: string; href: string; current?: boolean }>;
+  canonical: URL;
+  alternate?: { href: string; lang: 'en' | 'ru'; label: string };
+  editUrl: string;
+}
+
+const { lang, brand, homeHref, title, navigation, canonical, alternate, editUrl } = Astro.props;
+const labels = {
+  en: {
+    skip: 'Skip to content',
+    navigation: 'Main navigation',
+    pageLinks: 'Page links',
+    edit: 'Edit on GitHub',
+  },
+  ru: {
+    skip: 'Перейти к содержанию',
+    navigation: 'Основная навигация',
+    pageLinks: 'Ссылки страницы',
+    edit: 'Редактировать на GitHub',
+  },
+}[lang];
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>{title === brand ? brand : `${title} | ${brand}`}</title>
+    <link rel="canonical" href={canonical.href} />
+    {alternate && (
+      <>
+        <link rel="alternate" hreflang={lang} href={canonical.href} />
+        <link rel="alternate" hreflang={alternate.lang} href={alternate.href} />
+      </>
+    )}
+  </head>
+  <body>
+    <a class="skip-link" href="#main">{labels.skip}</a>
+    <header class="site-header">
+      <div class="frame header-inner">
+        <a class="brand" href={homeHref} aria-current={Astro.url.pathname === homeHref ? 'page' : undefined}>
+          {brand}
+        </a>
+        <nav aria-label={labels.navigation}>
+          <ul>
+            {navigation.map(({ label, href, current }) => (
+              <li><a href={href} aria-current={current ? 'page' : undefined}>{label}</a></li>
+            ))}
+            {alternate && (
+              <li>
+                <a href={alternate.href} lang={alternate.lang} hreflang={alternate.lang}>
+                  {alternate.label}
+                </a>
+              </li>
+            )}
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main" class="frame" tabindex="-1">
+      <article class="prose">
+        <h1>{title}</h1>
+        <slot />
+      </article>
+    </main>
+
+    <footer class="site-footer">
+      <nav class="frame" aria-label={labels.pageLinks}>
+        <a href={editUrl}>{labels.edit}</a>
+      </nav>
+    </footer>
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    color-scheme: light dark;
+    color: var(--text);
+    background:
+      radial-gradient(52rem 35rem at 12% 0%, var(--violet-glow), transparent 68%),
+      radial-gradient(45rem 30rem at 95% 18%, var(--blue-glow), transparent 72%),
+      var(--background);
+    font: 100%/1.65 system-ui, sans-serif;
+    --heading-font: Georgia, Cambria, serif;
+    --text: #23183b;
+    --background: #f7f2ff;
+    --accent: #57329e;
+    --border: #c8b7e5;
+    --surface: #eee4fa;
+    --violet-glow: #bfa5f54d;
+    --blue-glow: #adc1ff44;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --text: #eee7ff;
+      --background: #100d23;
+      --accent: #d3b4ff;
+      --border: #594979;
+      --surface: #211834;
+      --violet-glow: #6d43b842;
+      --blue-glow: #4268bc33;
+    }
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    margin: 0;
+  }
+
+  a {
+    color: var(--accent);
+    text-underline-offset: 0.18em;
+  }
+
+  a:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 0.2em;
+  }
+
+  .frame {
+    box-sizing: border-box;
+    width: min(100%, 70rem);
+    margin-inline: auto;
+    padding-inline: clamp(1rem, 5vw, 3rem);
+  }
+
+  .skip-link {
+    position: fixed;
+    top: 0.75rem;
+    left: 0.75rem;
+    z-index: 1;
+    padding: 0.5rem 0.75rem;
+    background: var(--surface);
+  }
+
+  .skip-link:not(:focus) {
+    clip-path: inset(50%);
+  }
+
+  .site-header {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .header-inner,
+  .site-header ul {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 1.25rem;
+  }
+
+  .header-inner {
+    justify-content: space-between;
+    padding-block: 0.875rem;
+  }
+
+  .site-header ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .brand {
+    color: inherit;
+    font: bold 1.25rem/1.3 var(--heading-font);
+    text-decoration: none;
+  }
+
+  .site-header a[aria-current="page"] {
+    color: inherit;
+    font-weight: 650;
+    text-decoration-thickness: 2px;
+  }
+
+  main.frame {
+    flex: 1;
+    padding-block: clamp(2rem, 7vw, 5rem);
+    overflow-x: auto;
+  }
+
+  .prose {
+    max-width: 46rem;
+    overflow-wrap: anywhere;
+  }
+
+  .prose h1,
+  .prose h2,
+  .prose h3 {
+    font-family: var(--heading-font);
+    line-height: 1.2;
+  }
+
+  .prose h1 {
+    margin: 0 0 1.5rem;
+    font-size: clamp(2.15rem, 6vw, 3.75rem);
+  }
+
+  .prose h2,
+  .prose h3 {
+    margin-block: 1.5em 0.5em;
+  }
+
+  .prose ul,
+  .prose ol {
+    padding-inline-start: 1.5rem;
+  }
+
+  .prose li + li {
+    margin-block-start: 0.25rem;
+  }
+
+  .prose table {
+    width: 100%;
+    margin-block: 1.5rem;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+  }
+
+  .prose th,
+  .prose td {
+    padding: 0.4rem clamp(0.35rem, 2vw, 0.75rem);
+    border: 1px solid var(--border);
+    text-align: start;
+    vertical-align: top;
+  }
+
+  .prose th {
+    background: var(--surface);
+  }
+
+  .prose img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .prose pre {
+    overflow-x: auto;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+  }
+
+  .site-footer {
+    padding-block: 1rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.9375rem;
+  }
+</style>

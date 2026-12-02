@@ -1,0 +1,71 @@
+---
+import { getCollection, render, type CollectionEntry } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { siteLocale, siteOrigin, siteSection } from '../site.mjs';
+
+interface Props {
+  entry: CollectionEntry<'pages'>;
+  hasTranslation: boolean;
+  links: Array<{ label: string; href: string }>;
+}
+
+export async function getStaticPaths() {
+  const entries = await getCollection('pages');
+  const ids = new Set(entries.map(({ id }) => id));
+  const localeSuffix = `.${siteLocale}`;
+  const otherLocale = siteLocale === 'en' ? 'ru' : 'en';
+  if (!ids.has(`index${localeSuffix}`)) {
+    throw new Error(`Missing index${localeSuffix}.rst for ${siteSection}.`);
+  }
+
+  const pages = entries
+    .filter(({ id }) => id.endsWith(localeSuffix))
+    .map((entry) => {
+      const stem = entry.id.slice(0, -localeSuffix.length);
+      const page = stem === 'index' ? undefined : stem.replace(/\/index$/, '');
+      return { entry, stem, page };
+    });
+
+  const links = pages
+    .flatMap(({ entry, page }) => page && !page.includes('/')
+      ? [{ label: entry.data.title, href: `/${encodeURIComponent(page)}/` }]
+      : [])
+    .sort((a, b) => a.href.localeCompare(b.href));
+
+  return pages.map(({ entry, stem, page }) => ({
+    params: { page },
+    props: { entry, links, hasTranslation: ids.has(`${stem}.${otherLocale}`) },
+  }));
+}
+
+const { entry, hasTranslation, links } = Astro.props;
+const { Content } = await render(entry);
+const otherLocale = siteLocale === 'en' ? 'ru' : 'en';
+const umbrella = siteSection === 'website';
+const brand = umbrella
+  ? (siteLocale === 'en' ? 'Rage of Mages' : 'Аллоды')
+  : { atlas: 'Atlas', citadel: 'Citadel', crystal: 'Crystal' }[siteSection];
+const pagePath = Astro.url.pathname;
+const canonical = new URL(pagePath, siteOrigin(siteLocale, siteSection));
+const alternate = hasTranslation ? {
+  href: new URL(pagePath, siteOrigin(otherLocale, siteSection)).href,
+  lang: otherLocale,
+  label: otherLocale === 'en' ? 'English' : 'Русский',
+} : undefined;
+
+const navigation = links.map(({ href, label }) => ({ href, label, current: pagePath === href }));
+if (!umbrella) {
+  navigation.unshift({
+    href: siteOrigin(siteLocale),
+    label: siteLocale === 'en' ? 'Rage of Mages' : 'Аллоды',
+    current: false,
+  });
+}
+
+const sourcePath = `${entry.id}.rst`.split('/').map(encodeURIComponent).join('/');
+const editUrl = `https://github.com/rageofmages/${siteSection}/edit/master/${sourcePath}`;
+---
+<BaseLayout lang={siteLocale} brand={brand} homeHref="/" title={entry.data.title}
+  navigation={navigation} canonical={canonical} alternate={alternate} editUrl={editUrl}>
+  <Content />
+</BaseLayout>
