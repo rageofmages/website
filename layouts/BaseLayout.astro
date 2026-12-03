@@ -101,6 +101,9 @@ const labels = {
         <a href={editUrl}>{labels.edit}</a>
       </nav>
     </footer>
+    <script>
+      import '../justify-prose';
+    </script>
   </body>
 </html>
 
@@ -254,6 +257,22 @@ const labels = {
   .prose {
     max-width: 46rem;
     overflow-wrap: anywhere;
+  }
+
+  .prose p,
+  .prose li {
+    text-align: justify;
+    hyphens: auto;
+  }
+
+  .pretext-block > .pretext-line {
+    display: block;
+    white-space: nowrap;
+    text-align-last: justify;
+  }
+
+  .pretext-block > .pretext-line:last-child {
+    text-align-last: start;
   }
 
   .prose h1,
