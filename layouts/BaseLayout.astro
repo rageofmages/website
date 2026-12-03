@@ -5,22 +5,29 @@ interface Props {
   homeHref: string;
   title: string;
   navigation: Array<{ label: string; href: string; current?: boolean }>;
+  breadcrumbs: Array<{ label: string; href?: string }>;
   canonical: URL;
   alternate?: { href: string; lang: 'en' | 'ru'; label: string };
   editUrl: string;
 }
 
-const { lang, brand, homeHref, title, navigation, canonical, alternate, editUrl } = Astro.props;
+const { lang, brand, homeHref, title, navigation, breadcrumbs, canonical, alternate, editUrl } = Astro.props;
+const languageFlags = {
+  en: '/flags/en.svg',
+  ru: '/flags/ru.svg',
+};
 const labels = {
   en: {
     skip: 'Skip to content',
     navigation: 'Main navigation',
+    breadcrumbs: 'Breadcrumbs',
     pageLinks: 'Page links',
     edit: 'Edit on GitHub',
   },
   ru: {
     skip: 'Перейти к содержанию',
     navigation: 'Основная навигация',
+    breadcrumbs: 'Навигационная цепочка',
     pageLinks: 'Ссылки страницы',
     edit: 'Редактировать на GitHub',
   },
@@ -34,6 +41,7 @@ const labels = {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>{title === brand ? brand : `${title} | ${brand}`}</title>
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="canonical" href={canonical.href} />
     {alternate && (
       <>
@@ -56,8 +64,9 @@ const labels = {
             ))}
             {alternate && (
               <li>
-                <a href={alternate.href} lang={alternate.lang} hreflang={alternate.lang}>
-                  {alternate.label}
+                <a class="language-switch" href={alternate.href} lang={alternate.lang} hreflang={alternate.lang}
+                  aria-label={alternate.label} title={alternate.label}>
+                  <img src={languageFlags[alternate.lang]} width="24" height="16" alt="" />
                 </a>
               </li>
             )}
@@ -67,6 +76,20 @@ const labels = {
     </header>
 
     <main id="main" class="frame" tabindex="-1">
+      {breadcrumbs.length > 1 && (
+        <nav class="breadcrumbs" aria-label={labels.breadcrumbs}>
+          <ol role="list">
+            {breadcrumbs.map(({ label, href }, index) => (
+              <li>
+                {index > 0 && <span class="breadcrumb-separator" aria-hidden="true">›</span>}
+                {href
+                  ? <a href={href}>{label}</a>
+                  : <span aria-current={index === breadcrumbs.length - 1 ? 'page' : undefined}>{label}</span>}
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
       <article class="prose">
         <h1>{title}</h1>
         <slot />
@@ -184,10 +207,48 @@ const labels = {
     text-decoration-thickness: 2px;
   }
 
+  .language-switch {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    vertical-align: middle;
+  }
+
+  .language-switch img {
+    display: block;
+    width: 1.5rem;
+    height: 1rem;
+  }
+
   main.frame {
     flex: 1;
     padding-block: clamp(2rem, 7vw, 5rem);
     overflow-x: auto;
+  }
+
+  .breadcrumbs {
+    margin-block-end: 1rem;
+    font-size: 0.9375rem;
+    overflow-wrap: anywhere;
+  }
+
+  .breadcrumbs ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .breadcrumb-separator {
+    margin-inline-end: 0.5rem;
+    color: var(--accent);
+  }
+
+  .breadcrumbs [aria-current="page"] {
+    font-weight: 650;
   }
 
   .prose {

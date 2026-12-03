@@ -3,67 +3,12 @@ name: Rebuild affected Pages sites
 on:
   push:
     branches: [master]
+    paths-ignore:
+    - README.md
+    - LICENSE.md
 
 jobs:
-  select:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      targets: ${{ steps.targets.outputs.repositories }}
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        fetch-depth: 0
-        persist-credentials: false
-
-    - name: Select affected Pages repositories
-      id: targets
-      env:
-        BEFORE: ${{ github.event.before }}
-        AFTER: ${{ github.sha }}
-      run: |
-        python3 - <<'PY'
-        import json
-        import os
-        import subprocess
-
-        umbrella = ["allods-gg", "rageofmages-gg"]
-        all_sites = umbrella + [
-            f"{section}-{site}"
-            for section in ("atlas", "citadel", "crystal")
-            for site in umbrella
-        ]
-        diff = subprocess.run(
-            ["git", "diff", "--name-only", "--no-renames", "-z", os.environ["BEFORE"], os.environ["AFTER"], "--"],
-            capture_output=True,
-        )
-        if diff.returncode:
-            print("The previous revision is unavailable. Rebuilding every site.")
-            targets = all_sites
-        else:
-            files = {
-                os.fsdecode(path)
-                for path in diff.stdout.split(b"\0")
-                if path
-            } - {"README.md", "LICENSE.md"}
-            if not files:
-                targets = []
-            elif all(path.endswith((".en.rst", ".ru.rst")) for path in files):
-                targets = umbrella
-            else:
-                targets = all_sites
-
-        print("Pages repositories:", ", ".join(targets) or "none")
-        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-            print(f"repositories={json.dumps(targets)}", file=output)
-        PY
-
   dispatch:
-    needs: select
-    if: needs.select.outputs.targets != '[]'
     uses: ./.github/workflows/dispatch-pages.yml
-    with:
-      targets: ${{ needs.select.outputs.targets }}
     secrets:
       dispatch_token: ${{ secrets.PAGES_DISPATCH_TOKEN }}

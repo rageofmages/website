@@ -1,12 +1,13 @@
 ---
 import { getCollection, render, type CollectionEntry } from 'astro:content';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { siteLocale, siteOrigin, siteSection } from '../site.mjs';
+import { siteLinkOrigin, siteLocale, siteOrigin, siteSection } from '../site.mjs';
 
 interface Props {
   entry: CollectionEntry<'pages'>;
   hasTranslation: boolean;
   links: Array<{ label: string; href: string }>;
+  breadcrumbs: Array<{ label: string; href?: string }>;
 }
 
 export async function getStaticPaths() {
@@ -31,41 +32,62 @@ export async function getStaticPaths() {
       ? [{ label: entry.data.title, href: `/${encodeURIComponent(page)}/` }]
       : [])
     .sort((a, b) => a.href.localeCompare(b.href));
+  const titles = new Map(pages.map(({ page, entry }) => [page, entry.data.title]));
+  const gameLabels = new Map(siteLocale === 'en'
+    ? [['mystery', 'Rage of Mages'], ['necromancer', 'Necromancer']]
+    : [['mystery', 'Печать тайны'], ['necromancer', 'Повелитель душ']]);
 
-  return pages.map(({ entry, stem, page }) => ({
-    params: { page },
-    props: { entry, links, hasTranslation: ids.has(`${stem}.${otherLocale}`) },
-  }));
+  return pages.map(({ entry, stem, page }) => {
+    const segments = page?.split('/') ?? [];
+    const breadcrumbs = segments.map((segment, index) => {
+      if (index === segments.length - 1) return { label: entry.data.title };
+      const ancestor = segments.slice(0, index + 1);
+      const ancestorPage = ancestor.join('/');
+      const title = titles.get(ancestorPage);
+      // Game folders can have mounted content before they get a landing page.
+      return {
+        label: title ?? gameLabels.get(ancestorPage) ?? segment.replaceAll('-', ' '),
+        href: title ? `/${ancestor.map(encodeURIComponent).join('/')}/` : undefined,
+      };
+    });
+    return {
+      params: { page },
+      props: { entry, links, breadcrumbs, hasTranslation: ids.has(`${stem}.${otherLocale}`) },
+    };
+  });
 }
 
-const { entry, hasTranslation, links } = Astro.props;
+const { entry, hasTranslation, links, breadcrumbs } = Astro.props;
 const { Content } = await render(entry);
 const otherLocale = siteLocale === 'en' ? 'ru' : 'en';
-const umbrella = siteSection === 'website';
+const umbrella = siteSection === 'project';
+const projectHome = {
+  href: siteLinkOrigin(siteLocale),
+  label: siteLocale === 'en' ? 'Rage of Mages' : 'Аллоды',
+};
 const brand = umbrella
-  ? (siteLocale === 'en' ? 'Rage of Mages' : 'Аллоды')
+  ? projectHome.label
   : { atlas: 'Atlas', citadel: 'Citadel', crystal: 'Crystal' }[siteSection];
 const pagePath = Astro.url.pathname;
 const canonical = new URL(pagePath, siteOrigin(siteLocale, siteSection));
 const alternate = hasTranslation ? {
-  href: new URL(pagePath, siteOrigin(otherLocale, siteSection)).href,
+  href: new URL(pagePath, siteLinkOrigin(otherLocale, siteSection)).href,
   lang: otherLocale,
   label: otherLocale === 'en' ? 'English' : 'Русский',
 } : undefined;
 
 const navigation = links.map(({ href, label }) => ({ href, label, current: pagePath === href }));
+const trail = [{ label: brand, href: pagePath === '/' ? undefined : '/' }, ...breadcrumbs];
 if (!umbrella) {
-  navigation.unshift({
-    href: siteOrigin(siteLocale),
-    label: siteLocale === 'en' ? 'Rage of Mages' : 'Аллоды',
-    current: false,
-  });
+  navigation.unshift({ ...projectHome, current: false });
+  trail.unshift(projectHome);
 }
 
-const sourcePath = `${entry.id}.rst`.split('/').map(encodeURIComponent).join('/');
-const editUrl = `https://github.com/rageofmages/${siteSection}/edit/master/${sourcePath}`;
+// Published paths are scoped to a site. Edits always go back to the file in its own repo.
+const sourcePath = entry.data.sourcePath.split('/').map(encodeURIComponent).join('/');
+const editUrl = `https://github.com/rageofmages/${entry.data.sourceRepo}/edit/master/${sourcePath}`;
 ---
 <BaseLayout lang={siteLocale} brand={brand} homeHref="/" title={entry.data.title}
-  navigation={navigation} canonical={canonical} alternate={alternate} editUrl={editUrl}>
+  navigation={navigation} breadcrumbs={trail} canonical={canonical} alternate={alternate} editUrl={editUrl}>
   <Content />
 </BaseLayout>

@@ -4,8 +4,8 @@ on:
   workflow_call:
     inputs:
       targets:
-        description: JSON array of Pages repository names
-        required: true
+        description: Optional JSON array of Pages repository names
+        default: ''
         type: string
     secrets:
       dispatch_token:
@@ -16,13 +16,50 @@ permissions: {}
 jobs:
   dispatch:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        repository: ${{ fromJSON(inputs.targets) }}
     steps:
-    - name: Trigger Pages workflow
+    - name: Check out site routing
+      if: inputs.targets == ''
+      env:
+        GIT_TERMINAL_PROMPT: '0'
+      run: git clone --depth 1 --branch master https://github.com/rageofmages/website.git website
+
+    - uses: actions/setup-node@v7
+      if: inputs.targets == ''
+      with:
+        node-version: '24'
+
+    - name: Select Pages repositories
+      if: inputs.targets == ''
+      id: targets
+      working-directory: website
+      env:
+        SOURCE_REPO: ${{ github.event.repository.name }}
+      run: |
+        node --input-type=module - <<'JS'
+        import { appendFileSync } from 'node:fs';
+        import { pagesReposFor, sectionForRepo, siteSections } from './site.mjs';
+
+        // Shared tooling affects every site. A content repo only affects its publishing site.
+        const source = process.env.SOURCE_REPO;
+        const targets = source === 'website'
+          ? siteSections.flatMap(pagesReposFor)
+          : pagesReposFor(sectionForRepo(source));
+        appendFileSync(process.env.GITHUB_OUTPUT, `repositories=${JSON.stringify(targets)}\n`);
+        JS
+
+    - name: Trigger Pages workflows
       env:
         GH_TOKEN: ${{ secrets.dispatch_token }}
-        TARGET_REPO: ${{ matrix.repository }}
-      run: gh workflow run pages.yml --repo "rageofmages/$TARGET_REPO" --ref master
+        TARGETS: ${{ inputs.targets || steps.targets.outputs.repositories }}
+      run: |
+        repositories=$(jq -r '
+          if type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9_.-]+$"))
+          then .[] else error("Expected an array of Pages repository names") end
+        ' <<< "$TARGETS")
+
+        failed=0
+        while IFS= read -r repository; do
+          [ -n "$repository" ] || continue
+          gh workflow run pages.yml --repo "rageofmages/$repository" --ref master || failed=1
+        done <<< "$repositories"
+        exit "$failed"

@@ -5,7 +5,11 @@ import { siteSection } from './site.mjs';
 
 export const collections = {
   pages: defineCollection({
-    loader: rstPages(siteSection === 'website' ? '.' : `../${siteSection}`),
-    schema: z.object({ title: z.string().min(1) }),
+    loader: rstPages(siteSection),
+    schema: z.object({
+      title: z.string().min(1),
+      sourceRepo: z.string().min(1),
+      sourcePath: z.string().min(1),
+    }),
   }),
 };

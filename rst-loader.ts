@@ -1,41 +1,92 @@
 import { execFile } from 'node:child_process';
-import { glob, readFile } from 'node:fs/promises';
+import { glob, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import type { Loader } from 'astro/loaders';
+import {
+  contentRepos, contentReposFor, mountRulesFor, publishedPathFor, sectionForRepo,
+  siteLinkOrigin, siteLocales, siteSections,
+} from './site.mjs';
 
 const run = promisify(execFile);
 
+interface SourceEntry {
+  repo: string;
+  sourcePath: string;
+  filePath: string;
+  locale: (typeof siteLocales)[number];
+  publishedPath: string;
+  id: string;
+}
+
+function sourceEntry(repo: string, sourceRoot: string, filePath: string): SourceEntry | undefined {
+  const path = relative(sourceRoot, filePath);
+  const filename = basename(path);
+  if (isAbsolute(path) || path === '..' || path.startsWith(`..${sep}`) || filename !== filename.toLowerCase()) {
+    return;
+  }
+  const parts = path.split(sep);
+  if (parts.includes('node_modules') || parts.includes('dist')) return;
+  const suffix = /\.(en|ru)\.rst$/.exec(filename);
+  if (!suffix) return;
+
+  const locale = suffix[1] === 'ru' ? 'ru' : 'en';
+  const sourcePath = parts.join('/');
+  const stem = sourcePath.slice(0, -suffix[0].length);
+  const route = stem === 'index' ? '/' : `/${stem.replace(/\/index$/, '')}/`;
+  // Use the published URL for navigation and locale matching. Keep the original file for edits and assets.
+  const publishedPath = publishedPathFor(repo, route);
+  const id = `${publishedPath.slice(1)}index.${locale}`;
+  return { repo, sourcePath, filePath, locale, publishedPath, id };
+}
+
 // RST grid tables are easier to read and edit in source, especially with
 // multiline cells. Convert in memory so contributors edit the original RST.
-export function rstPages(base: string): Loader {
+export function rstPages(section: (typeof siteSections)[number]): Loader {
   return {
     name: 'rst-pages',
     async load({ config, logger, parseData, renderMarkdown, store, watcher }) {
       const root = fileURLToPath(config.root);
-      const sourceRoot = resolve(root, base);
+      const sourceRoots = contentReposFor(section).map((repo) => ({ repo, path: resolve(root, '..', repo) }));
+      const linkFilter = resolve(root, 'rst-links.lua');
+      // Share the mount rules with Pandoc so a game-specific link follows the same URL as its page.
+      const linkRoutes = Object.fromEntries(siteLocales.map((locale) => [locale, JSON.stringify(
+        Object.fromEntries(contentRepos.map((repo) => [repo, {
+          origin: siteLinkOrigin(locale, sectionForRepo(repo)),
+          rules: mountRulesFor(repo),
+        }])),
+      )]));
+      const sourcesById = new Map<string, Map<string, SourceEntry>>();
 
-      function entryId(filePath: string) {
-        const path = relative(sourceRoot, filePath);
-        const filename = basename(path);
-        if (isAbsolute(path) || path.startsWith(`..${sep}`) || filename !== filename.toLowerCase()) {
-          return;
-        }
-        if (/\.(en|ru)\.rst$/.test(filename)) {
-          return path.slice(0, -'.rst'.length).split(sep).join('/');
-        }
+      function record(entry: SourceEntry) {
+        const sources = sourcesById.get(entry.id) ?? new Map<string, SourceEntry>();
+        sources.set(entry.filePath, entry);
+        sourcesById.set(entry.id, sources);
       }
 
-      async function loadEntry(id: string, filePath: string) {
+      function uniqueEntry(id: string) {
+        const sources = sourcesById.get(id);
+        const entry = sources?.values().next().value;
+        if (entry && sources && sources.size > 1) {
+          const files = Array.from(sources.values(), ({ repo, sourcePath }) => `${repo}/${sourcePath}`);
+          throw new Error(`Duplicate published page ${entry.publishedPath} (${entry.locale}): ${files.join(', ')}`);
+        }
+        return entry;
+      }
+
+      async function loadEntry({ id, filePath, locale, repo, sourcePath }: SourceEntry) {
         const rst = (await readFile(filePath, 'utf8')).trimStart();
         const title = /^([^\r\n]+)\r?\n=+(?:\r?\n|$)/.exec(rst);
         if (!title?.[1].trim()) {
           throw new Error(`${filePath} must start with a title underlined with equals signs.`);
         }
 
-        const { stdout } = await run('pandoc', ['-f', 'rst', '-t', 'gfm', '--wrap=none', filePath], {
+        const { stdout } = await run('pandoc', [
+          '-f', 'rst', '-t', 'gfm', '--wrap=none', '--lua-filter', linkFilter, filePath,
+        ], {
           cwd: dirname(filePath),
+          env: { ...process.env, RAGEOFMAGES_LINK_ROUTES: linkRoutes[locale] },
           maxBuffer: 8 * 1024 * 1024,
         }).catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT') {
@@ -51,7 +102,9 @@ export function rstPages(base: string): Loader {
 
         const body = stdout.slice(heading[0].length);
         const fileURL = pathToFileURL(filePath);
-        const data = await parseData({ id, data: { title: title[1].trim() }, filePath });
+        const data = await parseData({
+          id, data: { title: title[1].trim(), sourceRepo: repo, sourcePath }, filePath,
+        });
         const rendered = await renderMarkdown(body, { fileURL });
         store.set({
           id,
@@ -64,31 +117,49 @@ export function rstPages(base: string): Loader {
       }
 
       const stale = new Set(store.keys());
-      for await (const path of glob('**/*.{en,ru}.rst', {
-        cwd: sourceRoot,
-        exclude: ['**/node_modules/**', '**/dist/**'],
-      })) {
-        const filePath = resolve(sourceRoot, path);
-        const id = entryId(filePath);
-        if (id) {
-          await loadEntry(id, filePath);
-          stale.delete(id);
+      for (const { repo, path: sourceRoot } of sourceRoots) {
+        const directory = await stat(sourceRoot).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        if (!directory?.isDirectory()) throw new Error(`Missing ${repo} checkout at ${sourceRoot}.`);
+
+        for await (const path of glob('**/*.{en,ru}.rst', {
+          cwd: sourceRoot,
+          exclude: ['**/node_modules/**', '**/dist/**'],
+        })) {
+          const entry = sourceEntry(repo, sourceRoot, resolve(sourceRoot, path));
+          if (entry) record(entry);
         }
+      }
+      const entries = Array.from(sourcesById.keys(), uniqueEntry);
+      for (const entry of entries) {
+        if (!entry) continue;
+        await loadEntry(entry);
+        stale.delete(entry.id);
       }
       stale.forEach((id) => store.delete(id));
 
       if (watcher) {
-        watcher.add(sourceRoot);
+        watcher.add(sourceRoots.map(({ path }) => path));
         let pending = Promise.resolve();
         watcher.on('all', (event, filePath) => {
           if (event !== 'add' && event !== 'change' && event !== 'unlink') return;
-          const id = entryId(filePath);
-          if (!id) return;
+          const absolutePath = resolve(root, filePath);
+          const entry = sourceRoots.map(({ repo, path }) => sourceEntry(repo, path, absolutePath)).find(Boolean);
+          if (!entry) return;
+          const { id } = entry;
           pending = pending.then(async () => {
             if (event === 'unlink') {
-              store.delete(id);
+              sourcesById.get(id)?.delete(entry.filePath);
             } else {
-              await loadEntry(id, filePath);
+              record(entry);
+            }
+            const remaining = uniqueEntry(id);
+            if (remaining) {
+              await loadEntry(remaining);
+            } else {
+              sourcesById.delete(id);
+              store.delete(id);
             }
           }).catch((error: unknown) => logger.error(String(error)));
         });
