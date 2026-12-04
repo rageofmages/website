@@ -1,10 +1,15 @@
 ---
 import { getCollection, render, type CollectionEntry } from 'astro:content';
+import projectHomeEn from '../../project/index.en.rst?raw';
+import projectHomeRu from '../../project/index.ru.rst?raw';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { rstTitle } from '../rst-loader';
 import { siteLinkOrigin, siteLocale, siteOrigin, siteSection } from '../site.mjs';
 
 interface Props {
   entry: CollectionEntry<'pages'>;
+  brand: string;
+  projectTitle: string;
   hasTranslation: boolean;
   links: Array<{ label: string; href: string }>;
   breadcrumbs: Array<{ label: string; href?: string }>;
@@ -12,12 +17,17 @@ interface Props {
 
 export async function getStaticPaths() {
   const entries = await getCollection('pages');
-  const ids = new Set(entries.map(({ id }) => id));
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
   const localeSuffix = `.${siteLocale}`;
   const otherLocale = siteLocale === 'en' ? 'ru' : 'en';
-  if (!ids.has(`index${localeSuffix}`)) {
+  const home = entriesById.get(`index${localeSuffix}`);
+  if (!home) {
     throw new Error(`Missing index${localeSuffix}.rst for ${siteSection}.`);
   }
+  const brand = home.data.title;
+  const projectTitle = siteSection === 'project'
+    ? brand
+    : rstTitle(siteLocale === 'en' ? projectHomeEn : projectHomeRu, `project/index${localeSuffix}.rst`);
 
   const pages = entries
     .filter(({ id }) => id.endsWith(localeSuffix))
@@ -28,14 +38,11 @@ export async function getStaticPaths() {
     });
 
   const links = pages
-    .flatMap(({ entry, page }) => page && !page.includes('/')
+    .flatMap(({ entry, page }) => page && !page.includes('/') && entry.data.sourceRepo === siteSection
       ? [{ label: entry.data.title, href: `/${encodeURIComponent(page)}/` }]
       : [])
     .sort((a, b) => a.href.localeCompare(b.href));
-  const titles = new Map(pages.map(({ page, entry }) => [page, entry.data.title]));
-  const gameLabels = new Map(siteLocale === 'en'
-    ? [['mystery', 'Rage of Mages'], ['necromancer', 'Necromancer']]
-    : [['mystery', 'Печать тайны'], ['necromancer', 'Повелитель душ']]);
+  const labels = new Map(pages.map(({ entry, page }) => [page, entry.data.title]));
 
   return pages.map(({ entry, stem, page }) => {
     const segments = page?.split('/') ?? [];
@@ -43,31 +50,27 @@ export async function getStaticPaths() {
       if (index === segments.length - 1) return { label: entry.data.title };
       const ancestor = segments.slice(0, index + 1);
       const ancestorPage = ancestor.join('/');
-      const title = titles.get(ancestorPage);
-      // Game folders can have mounted content before they get a landing page.
+      const ancestorLabel = labels.get(ancestorPage);
       return {
-        label: title ?? gameLabels.get(ancestorPage) ?? segment.replaceAll('-', ' '),
-        href: title ? `/${ancestor.map(encodeURIComponent).join('/')}/` : undefined,
+        label: ancestorLabel ?? segment.replaceAll('-', ' '),
+        href: ancestorLabel ? `/${ancestor.map(encodeURIComponent).join('/')}/` : undefined,
       };
     });
     return {
       params: { page },
-      props: { entry, links, breadcrumbs, hasTranslation: ids.has(`${stem}.${otherLocale}`) },
+      props: { entry, brand, projectTitle, links, breadcrumbs, hasTranslation: entriesById.has(`${stem}.${otherLocale}`) },
     };
   });
 }
 
-const { entry, hasTranslation, links, breadcrumbs } = Astro.props;
+const { entry, brand, projectTitle, hasTranslation, links, breadcrumbs } = Astro.props;
 const { Content } = await render(entry);
 const otherLocale = siteLocale === 'en' ? 'ru' : 'en';
 const umbrella = siteSection === 'project';
 const projectHome = {
   href: siteLinkOrigin(siteLocale),
-  label: siteLocale === 'en' ? 'Rage of Mages' : 'Аллоды',
+  label: projectTitle,
 };
-const brand = umbrella
-  ? projectHome.label
-  : { atlas: 'Atlas', citadel: 'Citadel', crystal: 'Crystal' }[siteSection];
 const pagePath = Astro.url.pathname;
 const canonical = new URL(pagePath, siteOrigin(siteLocale, siteSection));
 const alternate = hasTranslation ? {

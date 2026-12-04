@@ -57,21 +57,21 @@ const labels = {
         <a class="brand" href={homeHref} aria-current={Astro.url.pathname === homeHref ? 'page' : undefined}>
           {brand}
         </a>
-        <nav aria-label={labels.navigation}>
-          <ul>
-            {navigation.map(({ label, href, current }) => (
-              <li><a href={href} aria-current={current ? 'page' : undefined}>{label}</a></li>
-            ))}
-            {alternate && (
-              <li>
-                <a class="language-switch" href={alternate.href} lang={alternate.lang} hreflang={alternate.lang}
-                  aria-label={alternate.label} title={alternate.label}>
-                  <img src={languageFlags[alternate.lang]} width="24" height="16" alt="" />
-                </a>
-              </li>
-            )}
-          </ul>
-        </nav>
+        <div class="header-controls">
+          <nav aria-label={labels.navigation}>
+            <ul>
+              {navigation.map(({ label, href, current }) => (
+                <li><a href={href} aria-current={current ? 'page' : undefined}>{label}</a></li>
+              ))}
+            </ul>
+          </nav>
+          {alternate && (
+            <a class="language-switch" href={alternate.href} lang={alternate.lang} hreflang={alternate.lang}
+              aria-label={alternate.label} title={alternate.label}>
+              <img src={languageFlags[alternate.lang]} width="24" height="16" alt="" />
+            </a>
+          )}
+        </div>
       </div>
     </header>
 
@@ -180,6 +180,7 @@ const labels = {
   }
 
   .header-inner,
+  .header-controls,
   .site-header ul {
     display: flex;
     flex-wrap: wrap;
@@ -336,4 +337,5 @@ const labels = {
     border-top: 1px solid var(--border);
     font-size: 0.9375rem;
   }
+
 </style>

@@ -7,6 +7,10 @@ on:
         description: Optional JSON array of Pages repository names
         default: ''
         type: string
+      subdomains_only:
+        description: Dispatch Atlas, Citadel, and Crystal only
+        default: false
+        type: boolean
     secrets:
       dispatch_token:
         required: true
@@ -34,16 +38,16 @@ jobs:
       working-directory: website
       env:
         SOURCE_REPO: ${{ github.event.repository.name }}
+        SUBDOMAINS_ONLY: ${{ inputs.subdomains_only }}
       run: |
         node --input-type=module - <<'JS'
         import { appendFileSync } from 'node:fs';
         import { pagesReposFor, sectionForRepo, siteSections } from './site.mjs';
 
-        // Shared tooling affects every site. A content repo only affects its publishing site.
         const source = process.env.SOURCE_REPO;
-        const targets = source === 'website'
-          ? siteSections.flatMap(pagesReposFor)
-          : pagesReposFor(sectionForRepo(source));
+        const subdomainsOnly = process.env.SUBDOMAINS_ONLY === 'true';
+        const sections = source === 'website' || subdomainsOnly ? siteSections : [sectionForRepo(source)];
+        const targets = sections.filter((section) => !subdomainsOnly || section !== 'project').flatMap(pagesReposFor);
         appendFileSync(process.env.GITHUB_OUTPUT, `repositories=${JSON.stringify(targets)}\n`);
         JS
 

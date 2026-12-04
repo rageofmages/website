@@ -20,6 +20,12 @@ interface SourceEntry {
   id: string;
 }
 
+export function rstTitle(source: string, filePath: string): string {
+  const title = /^([^\r\n]+)\r?\n=+(?:\r?\n|$)/.exec(source.trimStart())?.[1].trim();
+  if (!title) throw new Error(`${filePath} must start with a title underlined with equals signs.`);
+  return title;
+}
+
 function sourceEntry(repo: string, sourceRoot: string, filePath: string): SourceEntry | undefined {
   const path = relative(sourceRoot, filePath);
   const filename = basename(path);
@@ -76,11 +82,7 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
       }
 
       async function loadEntry({ id, filePath, locale, repo, sourcePath }: SourceEntry) {
-        const rst = (await readFile(filePath, 'utf8')).trimStart();
-        const title = /^([^\r\n]+)\r?\n=+(?:\r?\n|$)/.exec(rst);
-        if (!title?.[1].trim()) {
-          throw new Error(`${filePath} must start with a title underlined with equals signs.`);
-        }
+        const title = rstTitle(await readFile(filePath, 'utf8'), filePath);
 
         const { stdout } = await run('pandoc', [
           '-f', 'rst', '-t', 'gfm', '--wrap=none', '--lua-filter', linkFilter, filePath,
@@ -103,7 +105,7 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
         const body = stdout.slice(heading[0].length);
         const fileURL = pathToFileURL(filePath);
         const data = await parseData({
-          id, data: { title: title[1].trim(), sourceRepo: repo, sourcePath }, filePath,
+          id, data: { title, sourceRepo: repo, sourcePath }, filePath,
         });
         const rendered = await renderMarkdown(body, { fileURL });
         store.set({

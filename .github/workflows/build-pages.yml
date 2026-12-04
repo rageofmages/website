@@ -48,6 +48,15 @@ jobs:
         path: ${{ inputs.section }}
         persist-credentials: false
 
+    - name: Check out the project homepage source
+      if: inputs.section != 'project'
+      uses: actions/checkout@v7
+      with:
+        repository: rageofmages/project
+        ref: master
+        path: project
+        persist-credentials: false
+
     - name: Set up pnpm
       uses: pnpm/action-setup@v6
       with:

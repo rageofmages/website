@@ -23,6 +23,8 @@ The default is `SITE_SECTION=project` and `SITE_LOCALE=en`. Choose one section a
 | `citadel` | `citadel.rageofmages.gg` | `citadel.allods.gg` | `../citadel` |
 | `crystal` | `crystal.rageofmages.gg` | `crystal.allods.gg` | `../crystal` |
 
+Each target also needs `../project` for the localized homepage title used by links back to the project.
+
 ```sh
 pnpm build
 SITE_LOCALE=ru SITE_SECTION=atlas pnpm build
@@ -53,7 +55,7 @@ For a link to another site, use its section name followed by the path from that 
 `About the project <project:/about/>`_
 ```
 
-The menu uses the titles of each site’s top-level pages, ordered by URL path. The site name links to the home page. Breadcrumbs follow the published path and link to available parent pages in the current language. Sections link to their child pages, such as individual announcements under News.
+Each site lists its own top-level pages in the main menu, ordered by URL path. The header uses the home page title as the site name and links back to that page. Menus and breadcrumbs use localized page titles. Breadcrumbs follow the published path and link to available parent pages. Sections link to their child pages, such as individual announcements under News.
 
 ## Extra content repos
 
@@ -69,7 +71,8 @@ Each extra repo has a publishing site in `site.mjs`. A leading `mystery` or `nec
 
 Each deployment repo runs its `pages.yml` workflow on dispatch or on a push to its own `master`. It calls the reusable build in this repo with one section and language.
 
-- A push to a content repo dispatches its publishing section’s two language sites.
-- A change to shared source or workflow files in `website` dispatches all eight sites.
+- A content push dispatches the two language sites for its publishing section.
+- A push that changes `project/index.en.rst` or `project/index.ru.rst` also dispatches Atlas, Citadel, and Crystal in both languages.
+- A push to shared source or workflow files in `website` dispatches all eight sites.
 
 Set the Pages source to **GitHub Actions** and configure the corresponding custom domain in each deployment repo. Give an organization Actions secret named `PAGES_DISPATCH_TOKEN` to `website`, `project`, `atlas`, `citadel`, `crystal`, and `scripting`. Its token needs **Actions: write** access to the eight deployment repos.
