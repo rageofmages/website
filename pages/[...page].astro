@@ -4,7 +4,7 @@ import projectHomeEn from '../../project/index.en.rst?raw';
 import projectHomeRu from '../../project/index.ru.rst?raw';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { rstTitle } from '../rst-loader';
-import { siteLinkOrigin, siteLocale, siteOrigin, siteSection } from '../site.mjs';
+import { siteLinkOrigin, siteLocale, siteOrigin, siteSection, siteSections } from '../site.mjs';
 
 interface Props {
   entry: CollectionEntry<'pages'>;
@@ -42,6 +42,14 @@ export async function getStaticPaths() {
       ? [{ label: entry.data.title, href: `/${encodeURIComponent(page)}/` }]
       : [])
     .sort((a, b) => a.href.localeCompare(b.href));
+  if (siteSection === 'project') {
+    const projectHomes = new Set(siteSections
+      .filter((section) => section !== 'project')
+      .map((section) => `${siteLinkOrigin(siteLocale, section)}/`));
+    for (const [, label, href] of (home.body ?? '').matchAll(/^- \[([^\]\n]+)\]\(([^)\s]+)\)/gm)) {
+      if (projectHomes.has(href)) links.push({ label, href });
+    }
+  }
   const labels = new Map(pages.map(({ entry, page }) => [page, entry.data.title]));
 
   return pages.map(({ entry, stem, page }) => {

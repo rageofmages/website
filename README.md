@@ -41,7 +41,7 @@ With all content repos checked out and Python 3 on `PATH`, run `pnpm local`. It 
 | Route | RST files |
 | --- | --- |
 | `/` | `index.en.rst`, `index.ru.rst` |
-| `/projects/` | `projects/index.en.rst`, `projects/index.ru.rst` |
+| `/#projects` | The `projects` heading in `index.en.rst` and `index.ru.rst` |
 | `/about/` | `about/index.en.rst`, `about/index.ru.rst` |
 | `/news/` | `news/index.en.rst`, `news/index.ru.rst` |
 | `/news/website-prototype/` | `news/website-prototype/index.en.rst`, `news/website-prototype/index.ru.rst` |
@@ -55,7 +55,7 @@ For a link to another site, use its section name followed by the path from that 
 `About the project <project:/about/>`_
 ```
 
-Each site lists its own top-level pages in the main menu, ordered by URL path. The header uses the home page title as the site name and links back to that page. Menus and breadcrumbs use localized page titles. Breadcrumbs follow the published path and link to available parent pages. Sections link to their child pages, such as individual announcements under News.
+Each site lists its own top-level pages in the main menu, ordered by URL path. The main project sites also list the Atlas, Citadel, and Crystal links from their home pages. The header uses the home page title as the site name and links back to that page. Menus and breadcrumbs use localized page titles. Breadcrumbs follow the published path and link to available parent pages. Sections link to their child pages, such as individual announcements under News.
 
 ## Extra content repos
 
