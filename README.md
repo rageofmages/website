@@ -70,6 +70,18 @@ Put D2 source in a `code-block:: d2` directive. The build renders sketch-style S
    event -> trigger -> script
 ```
 
+## TeX math
+
+Use the RST `:math:` role for inline formulas and `.. math::` for displayed equations. Pandoc converts both to MathML during the build.
+
+```rst
+The mean is :math:`\bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i`.
+
+.. math::
+
+   \sum_{i=1}^{n} x_i = n\bar{x}
+```
+
 ## Main menu
 
 The project sites list their own top-level pages and the Atlas, Citadel, and Crystal links from their home pages.

@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { glob, mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -11,6 +12,7 @@ import {
 
 const run = promisify(execFile);
 const rstTitlePattern = /^([^\r\n]+)\r?\n=+(?:\r?\n|$)/;
+const rstMathPattern = /<span data-rst-math="((?:[0-9a-f]{2})+)"><\/span>/g;
 
 interface SourceEntry {
   repo: string;
@@ -58,6 +60,7 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
       const sourceRoots = contentReposFor(section).map((repo) => ({ repo, path: resolve(root, '..', repo) }));
       const linkFilter = resolve(root, 'rst-links.lua');
       const d2Filter = resolve(root, 'rst-d2.lua');
+      const mathFilter = resolve(root, 'rst-math.lua');
       const d2Assets = resolve(root, '.astro', 'd2');
       await mkdir(d2Assets, { recursive: true });
       // Share the mount rules with Pandoc so a game-specific link follows the same URL as its page.
@@ -94,7 +97,7 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
         const sourceDirectory = dirname(filePath);
         const { stdout } = await run('pandoc', [
           '-f', 'rst', '-t', 'gfm', '--wrap=none',
-          '--lua-filter', linkFilter, '--lua-filter', d2Filter, filePath,
+          '--lua-filter', linkFilter, '--lua-filter', d2Filter, '--lua-filter', mathFilter, filePath,
         ], {
           cwd: sourceDirectory,
           env: {
@@ -121,6 +124,7 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
           id, data: { title, menu, sourceRepo: repo, sourcePath }, filePath,
         });
         const rendered = await renderMarkdown(body, { fileURL });
+        rendered.html = rendered.html.replace(rstMathPattern, (_, hex) => Buffer.from(hex, 'hex').toString('utf8'));
         store.set({
           id,
           data,
