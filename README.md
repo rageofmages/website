@@ -55,7 +55,24 @@ For a link to another site, use its section name followed by the path from that 
 `About the project <project:/about/>`_
 ```
 
-Each site lists its own top-level pages in the main menu, ordered by URL path. The main project sites also list the Atlas, Citadel, and Crystal links from their home pages. The header uses the home page title as the site name and links back to that page. Menus and breadcrumbs use localized page titles. Breadcrumbs follow the published path and link to available parent pages. Sections link to their child pages, such as individual announcements under News.
+## Main menu
+
+The project sites list their own top-level pages and the Atlas, Citadel, and Crystal links from their home pages.
+
+On Atlas, Citadel, and Crystal, a page can opt into the main menu with `.. menu: true` directly below its title, with a blank line on either side.
+
+```rst
+Page title
+==========
+
+.. menu: true
+
+Page content.
+```
+
+The default is `false`. Each translation opts in separately. The rule applies to pages from any repo that publishes to the site. Pandoc treats the marker as a comment. The home page supplies the header's site name and home link.
+
+Menus order page links by URL path. Menus and breadcrumbs use localized page titles. Breadcrumbs follow the published path and link to available parent pages. Sections link to their child pages, such as individual announcements under News.
 
 ## Extra content repos
 
