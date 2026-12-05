@@ -1,6 +1,6 @@
 import { materializeRichInlineLineRange, prepareRichInline, walkRichInlineLineRanges } from '@chenglou/pretext/rich-inline';
 
-const inlineText = 'a, abbr, code, del, em, kbd, mark, small, strong, sub, sup';
+const inlineText = 'abbr, code, del, em, kbd, mark, small, strong, sub, sup';
 
 function proseText(text: string) {
   return text.replace(/[\t\n\f\r ]+/g, ' ').replace(/^ | $/g, '');
@@ -11,7 +11,7 @@ function prepareBlock(block: HTMLElement) {
   const source = proseText(block.textContent ?? '');
   if (!source || source.includes('\u00AD') || block.closest('table, figcaption')) return;
 
-  // Keep each inline element whole so a line break never splits a link or its focus target.
+  // Leave links in browser flow so their text can wrap within one focus target.
   if (nodes.some((node) => !(node instanceof Text) && (
     !(node instanceof HTMLElement) || !node.matches(inlineText) ||
     node.childElementCount > 0 || !node.textContent?.trim()
