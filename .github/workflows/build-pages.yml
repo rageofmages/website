@@ -94,6 +94,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends pandoc
         fi
 
+    - name: Set up D2
+      uses: d2lang/setup-d2@v1
+      with:
+        version: v0.7.1
+
     - name: Install dependencies
       working-directory: website
       run: pnpm install --frozen-lockfile

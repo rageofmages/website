@@ -4,7 +4,7 @@ The shared Astro app for the English site at `rageofmages.gg`, the Russian site 
 
 ## Run locally
 
-Install Node 24, pnpm, and [Pandoc](https://pandoc.org/installing.html) 3.1.1 or later. Clone the content repos next to `website`.
+Install Node 24, pnpm, and [Pandoc](https://pandoc.org/installing.html) 3.1.1 or later. Install [D2](https://www.d2lang.com/tour/install/) 0.7.1 to build pages with diagrams. Clone the content repos next to `website`.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -53,6 +53,21 @@ For a link to another site, use its section name followed by the path from that 
 ```rst
 `Atlas <atlas:/>`_
 `About the project <project:/about/>`_
+```
+
+## D2 diagrams
+
+Put D2 source in a `code-block:: d2` directive. The build renders sketch-style SVGs at 75% of their natural width and height. Use `:alt:` for the text alternative.
+
+```rst
+.. code-block:: d2
+   :alt: A map event activates a trigger, which runs a script.
+
+   direction: right
+   event: Map event
+   trigger: Trigger
+   script: Script
+   event -> trigger -> script
 ```
 
 ## Main menu

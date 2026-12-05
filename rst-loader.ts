@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { glob, readFile, stat } from 'node:fs/promises';
+import { glob, mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -57,6 +57,9 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
       const root = fileURLToPath(config.root);
       const sourceRoots = contentReposFor(section).map((repo) => ({ repo, path: resolve(root, '..', repo) }));
       const linkFilter = resolve(root, 'rst-links.lua');
+      const d2Filter = resolve(root, 'rst-d2.lua');
+      const d2Assets = resolve(root, '.astro', 'd2');
+      await mkdir(d2Assets, { recursive: true });
       // Share the mount rules with Pandoc so a game-specific link follows the same URL as its page.
       const linkRoutes = Object.fromEntries(siteLocales.map((locale) => [locale, JSON.stringify(
         Object.fromEntries(contentRepos.map((repo) => [repo, {
@@ -88,11 +91,17 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
         const afterTitle = source.trimStart().replace(rstTitlePattern, '');
         const menu = /^(?:[ \t]*\r?\n)+\.\. menu: true[ \t]*(?:\r?\n|$)/.test(afterTitle);
 
+        const sourceDirectory = dirname(filePath);
         const { stdout } = await run('pandoc', [
-          '-f', 'rst', '-t', 'gfm', '--wrap=none', '--lua-filter', linkFilter, filePath,
+          '-f', 'rst', '-t', 'gfm', '--wrap=none',
+          '--lua-filter', linkFilter, '--lua-filter', d2Filter, filePath,
         ], {
-          cwd: dirname(filePath),
-          env: { ...process.env, RAGEOFMAGES_LINK_ROUTES: linkRoutes[locale] },
+          cwd: sourceDirectory,
+          env: {
+            ...process.env,
+            RAGEOFMAGES_LINK_ROUTES: linkRoutes[locale],
+            RAGEOFMAGES_D2_ASSETS: relative(sourceDirectory, d2Assets).split(sep).join('/'),
+          },
           maxBuffer: 8 * 1024 * 1024,
         }).catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT') {
