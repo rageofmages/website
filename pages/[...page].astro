@@ -103,11 +103,14 @@ if (!umbrella) {
   trail.unshift(projectHome);
 }
 
-// Published paths are scoped to a site. Edits always go back to the file in its own repo.
+// Published paths are scoped to a site. GitHub links point to the file in its own repo.
 const sourcePath = entry.data.sourcePath.split('/').map(encodeURIComponent).join('/');
-const editUrl = `https://github.com/rageofmages/${entry.data.sourceRepo}/edit/master/${sourcePath}`;
+const sourceRepoUrl = `https://github.com/rageofmages/${entry.data.sourceRepo}`;
+const sourceUrl = `${sourceRepoUrl}/blob/master/${sourcePath}`;
+const editUrl = `${sourceRepoUrl}/edit/master/${sourcePath}`;
 ---
 <BaseLayout lang={siteLocale} brand={brand} homeHref="/" title={entry.data.title}
-  navigation={navigation} breadcrumbs={trail} canonical={canonical} alternate={alternate} editUrl={editUrl}>
+  navigation={navigation} breadcrumbs={trail} canonical={canonical} alternate={alternate}
+  sourceUrl={sourceUrl} editUrl={editUrl}>
   <Content />
 </BaseLayout>

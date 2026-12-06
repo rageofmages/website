@@ -8,10 +8,11 @@ interface Props {
   breadcrumbs: Array<{ label: string; href?: string }>;
   canonical: URL;
   alternate?: { href: string; lang: 'en' | 'ru'; label: string };
+  sourceUrl: string;
   editUrl: string;
 }
 
-const { lang, brand, homeHref, title, navigation, breadcrumbs, canonical, alternate, editUrl } = Astro.props;
+const { lang, brand, homeHref, title, navigation, breadcrumbs, canonical, alternate, sourceUrl, editUrl } = Astro.props;
 const languageFlags = {
   en: '/flags/en.svg',
   ru: '/flags/ru.svg',
@@ -22,14 +23,18 @@ const labels = {
     navigation: 'Main navigation',
     breadcrumbs: 'Breadcrumbs',
     pageLinks: 'Page links',
-    edit: 'Edit on GitHub',
+    source: 'Source',
+    edit: 'Edit',
+    star: 'Give us a star',
   },
   ru: {
     skip: 'Перейти к содержанию',
     navigation: 'Основная навигация',
     breadcrumbs: 'Навигационная цепочка',
     pageLinks: 'Ссылки страницы',
-    edit: 'Редактировать на GitHub',
+    source: 'Исходник',
+    edit: 'Править',
+    star: 'Поставьте нам звезду',
   },
 }[lang];
 ---
@@ -98,7 +103,9 @@ const labels = {
 
     <footer class="site-footer">
       <nav class="frame" aria-label={labels.pageLinks}>
+        <a href={sourceUrl}>{labels.source}</a>
         <a href={editUrl}>{labels.edit}</a>
+        <a href="https://github.com/rageofmages/project">{labels.star}</a>
       </nav>
     </footer>
     <script>
@@ -344,6 +351,12 @@ const labels = {
     padding-block: 1rem;
     border-top: 1px solid var(--border);
     font-size: 0.9375rem;
+  }
+
+  .site-footer nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
   }
 
 </style>
