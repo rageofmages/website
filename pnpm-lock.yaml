@@ -20,6 +20,9 @@ importers:
       hyphen:
         specifier: 1.14.1
         version: 1.14.1
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
 packages:
 

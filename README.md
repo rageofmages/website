@@ -55,6 +55,52 @@ For a link to another site, use its section name followed by the path from that 
 `About the project <project:/about/>`_
 ```
 
+Within a chapter page, `~:` selects the current chapter and `!:` selects the other chapter on the same site. A leading `/` starts from the selected chapter's root. Use `./` and `../` to navigate from the current page's published location within that chapter. Links that go above the chapter root fail the build. A query string or fragment is preserved.
+
+```rst
+`Items in this chapter <~:/items/>`_
+`Items in the other chapter <!:/items/>`_
+`This page in the other chapter <!:./>`_
+`Parent page <~:../#overview>`_
+```
+
+For example, on `/mystery/scripting/maps/m10/`, `!:./` points to `/necromancer/scripting/maps/m10/`.
+
+## YAML-backed characteristics
+
+Human and monster directives accept `./characteristics.yaml` as an
+argument. To write the YAML in the page, omit the argument and indent
+the complete export under the directive.
+
+```rst
+.. human-characteristics::
+
+   class: mage
+   sex: female
+   # Paste the remaining fields from humanexport here.
+```
+
+An empty directive with `:type: hidden` can reuse the single inline
+profile of the same kind on the page. Put any directive options before
+the blank line that starts the YAML body.
+
+The `material-characteristics` and `quality-characteristics` directives
+read `./characteristics.yaml` beside the two language versions of each
+page. Use `materialexport` and `qualityexport` to generate these files.
+
+### Inline RST in YAML values
+
+The optional `notes` string at the root of a human profile or inside a
+monster level renders in the Notes row.
+
+```yaml
+notes: 'Carries a `Wood Staff <~:/items/common-wood-staff/>`_.
+  See `the other chapter <!:/humans/>`_.'
+```
+
+Use one paragraph with inline markup such as links, emphasis, and code.
+The cell uses the same chapter and language context as the page.
+
 ## D2 diagrams
 
 Put D2 source in a `code-block:: d2` directive. The build renders sketch-style SVGs at 75% of their natural width and height. Use `:alt:` for the text alternative.

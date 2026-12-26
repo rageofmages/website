@@ -12,7 +12,7 @@ export const siteLocales = /** @type {const} */ (['en', 'ru']);
 // Extra repos own their source pages and publish them on an existing site.
 /** @type {Readonly<Record<string, SiteSection>>} */
 const extraRepos = { scripting: 'atlas' };
-const gameDirectories = ['mystery', 'necromancer'];
+export const gameDirectories = ['mystery', 'necromancer'];
 
 export const contentRepos = [...siteSections, ...Object.keys(extraRepos)];
 

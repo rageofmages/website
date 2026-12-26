@@ -5,14 +5,16 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import type { Loader } from 'astro/loaders';
+import { characteristicsFilePattern, renderCharacteristics } from './characteristics';
+import { prepareInlineCharacteristics } from './inline-characteristics';
 import {
-  contentRepos, contentReposFor, mountRulesFor, publishedPathFor, sectionForRepo,
+  contentRepos, contentReposFor, gameDirectories, mountRulesFor, publishedPathFor, sectionForRepo,
   siteLinkOrigin, siteLocales, siteSections,
 } from './site.mjs';
 
 const run = promisify(execFile);
 const rstTitlePattern = /^([^\r\n]+)\r?\n=+(?:\r?\n|$)/;
-const rstMathPattern = /<span data-rst-math="((?:[0-9a-f]{2})+)"><\/span>/g;
+const rstInlineHtmlPattern = /<span data-rst-(?:math|code)="((?:[0-9a-f]{2})+)"><\/span>/g;
 
 interface SourceEntry {
   repo: string;
@@ -61,6 +63,7 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
       const linkFilter = resolve(root, 'rst-links.lua');
       const d2Filter = resolve(root, 'rst-d2.lua');
       const mathFilter = resolve(root, 'rst-math.lua');
+      const yamlTableReader = resolve(root, 'rst-yaml-table.lua');
       const d2Assets = resolve(root, '.astro', 'd2');
       await mkdir(d2Assets, { recursive: true });
       // Share the mount rules with Pandoc so a game-specific link follows the same URL as its page.
@@ -70,6 +73,7 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
           rules: mountRulesFor(repo),
         }])),
       )]));
+      const linkChapters = JSON.stringify(gameDirectories);
       const sourcesById = new Map<string, Map<string, SourceEntry>>();
 
       function record(entry: SourceEntry) {
@@ -88,43 +92,58 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
         return entry;
       }
 
-      async function loadEntry({ id, filePath, locale, repo, sourcePath }: SourceEntry) {
+      async function loadEntry({ id, filePath, locale, repo, sourcePath, publishedPath }: SourceEntry) {
         const source = await readFile(filePath, 'utf8');
         const title = rstTitle(source, filePath);
         const afterTitle = source.trimStart().replace(rstTitlePattern, '');
         const menu = /^(?:[ \t]*\r?\n)+\.\. menu: true[ \t]*(?:\r?\n|$)/.test(afterTitle);
 
         const sourceDirectory = dirname(filePath);
-        const { stdout } = await run('pandoc', [
-          '-f', 'rst', '-t', 'gfm', '--wrap=none',
-          '--lua-filter', linkFilter, '--lua-filter', d2Filter, '--lua-filter', mathFilter, filePath,
-        ], {
+        const pandocOptions = {
           cwd: sourceDirectory,
           env: {
             ...process.env,
             RAGEOFMAGES_LINK_ROUTES: linkRoutes[locale],
+            RAGEOFMAGES_LINK_CHAPTERS: linkChapters,
+            RAGEOFMAGES_LINK_PAGE: publishedPath.split('/').map(encodeURIComponent).join('/'),
             RAGEOFMAGES_D2_ASSETS: relative(sourceDirectory, d2Assets).split(sep).join('/'),
           },
           maxBuffer: 8 * 1024 * 1024,
-        }).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === 'ENOENT') {
-            throw new Error('Install Pandoc and make it available on PATH to render RST pages.', { cause: error });
+        };
+        async function convertRst(reader: string, args: string[], source?: string): Promise<string> {
+          const conversion = run('pandoc', [
+            '-f', reader, '-t', 'gfm', '--wrap=none',
+            '--lua-filter', linkFilter, '--lua-filter', d2Filter, '--lua-filter', mathFilter, ...args,
+          ], pandocOptions);
+          if (source !== undefined) conversion.child.stdin?.end(source);
+          try {
+            return (await conversion).stdout;
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+              throw new Error('Install Pandoc and make it available on PATH to render RST pages.', { cause: error });
+            }
+            throw error;
           }
-          throw error;
-        });
+        }
 
-        const heading = /^# [^\n]+(?:\n+|$)/.exec(stdout);
+        const prepared = prepareInlineCharacteristics(source, filePath);
+        const markdown = prepared.sources.size
+          ? await convertRst('rst', [], prepared.source)
+          : await convertRst('rst', [filePath]);
+
+        const heading = /^# [^\n]+(?:\n+|$)/.exec(markdown);
         if (!heading) {
           throw new Error(`Pandoc did not render the title of ${filePath} as a level-one heading.`);
         }
 
-        const body = stdout.slice(heading[0].length);
+        const body = await renderCharacteristics(markdown.slice(heading[0].length), filePath, locale,
+          (table) => convertRst(yamlTableReader, ['--sandbox'], JSON.stringify(table)), prepared.sources);
         const fileURL = pathToFileURL(filePath);
         const data = await parseData({
           id, data: { title, menu, sourceRepo: repo, sourcePath }, filePath,
         });
         const rendered = await renderMarkdown(body, { fileURL });
-        rendered.html = rendered.html.replace(rstMathPattern, (_, hex) => Buffer.from(hex, 'hex').toString('utf8'));
+        rendered.html = rendered.html.replace(rstInlineHtmlPattern, (_, hex) => Buffer.from(hex, 'hex').toString('utf8'));
         store.set({
           id,
           data,
@@ -160,11 +179,22 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
 
       if (watcher) {
         watcher.add(sourceRoots.map(({ path }) => path));
+        const entryForPath = (filePath: string) =>
+          sourceRoots.map(({ repo, path }) => sourceEntry(repo, path, filePath)).find(Boolean);
         let pending = Promise.resolve();
         watcher.on('all', (event, filePath) => {
           if (event !== 'add' && event !== 'change' && event !== 'unlink') return;
           const absolutePath = resolve(root, filePath);
-          const entry = sourceRoots.map(({ repo, path }) => sourceEntry(repo, path, absolutePath)).find(Boolean);
+          if (characteristicsFilePattern.test(basename(absolutePath))) {
+            pending = pending.then(async () => {
+              for (const locale of siteLocales) {
+                const sibling = entryForPath(resolve(dirname(absolutePath), `index.${locale}.rst`));
+                if (sibling && sourcesById.get(sibling.id)?.has(sibling.filePath)) await loadEntry(sibling);
+              }
+            }).catch((error: unknown) => logger.error(String(error)));
+            return;
+          }
+          const entry = entryForPath(absolutePath);
           if (!entry) return;
           const { id } = entry;
           pending = pending.then(async () => {
