@@ -66,32 +66,33 @@ Within a chapter page, `~:` selects the current chapter and `!:` selects the oth
 
 For example, on `/mystery/scripting/maps/m10/`, `!:./` points to `/necromancer/scripting/maps/m10/`.
 
-## YAML-backed characteristics
+## YAML-backed widgets
 
-Human and monster directives accept `./characteristics.yaml` as an
-argument. To write the YAML in the page, omit the argument and indent
-the complete export under the directive.
+The widget directives are `human`, `monster`, `monster-loot`, `material`,
+`quality`, `item`, `magic-item`, `shape`, `equipment-slot`, and `spell`.
+Each takes either a YAML filename in the page's directory or an indented
+YAML body.
 
 ```rst
-.. human-characteristics::
+.. item::
 
-   class: mage
-   sex: female
-   # Paste the remaining fields from humanexport here.
+   id: 33038
+   shape: '`Shaman Staff <~:/shapes/shaman-staff/>`_'
+
+.. human:: ./characteristics.yaml
+   :type: hidden
 ```
 
-An empty directive with `:type: hidden` can reuse the single inline
-profile of the same kind on the page. Put any directive options before
-the blank line that starts the YAML body.
-
-The `material-characteristics` and `quality-characteristics` directives
-read `./characteristics.yaml` beside the two language versions of each
-page. Use `materialexport` and `qualityexport` to generate these files.
+The directive reads the exact file it names. Use `./characteristics.yaml`
+when the languages share data and specify `./characteristics.en.yaml` or
+`./characteristics.ru.yaml` in the corresponding page when the data differs.
+The `human` and `monster` widgets accept `:type: hidden`. Put the option
+before the blank line that starts an inline YAML body.
 
 ### Inline RST in YAML values
 
-The optional `notes` string at the root of a human profile or inside a
-monster level renders in the Notes row.
+Text fields in table widgets accept inline RST. For `human` and `monster`,
+the optional `notes` field renders in the Notes row.
 
 ```yaml
 notes: 'Carries a `Wood Staff <~:/items/common-wood-staff/>`_.

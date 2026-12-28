@@ -5,8 +5,7 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import type { Loader } from 'astro/loaders';
-import { characteristicsFilePattern, renderCharacteristics } from './characteristics';
-import { prepareInlineCharacteristics } from './inline-characteristics';
+import { renderWidgetDirectives } from './widget-directives';
 import {
   contentRepos, contentReposFor, gameDirectories, mountRulesFor, publishedPathFor, sectionForRepo,
   siteLinkOrigin, siteLocales, siteSections,
@@ -62,8 +61,7 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
       const sourceRoots = contentReposFor(section).map((repo) => ({ repo, path: resolve(root, '..', repo) }));
       const linkFilter = resolve(root, 'rst-links.lua');
       const d2Filter = resolve(root, 'rst-d2.lua');
-      const mathFilter = resolve(root, 'rst-math.lua');
-      const yamlTableReader = resolve(root, 'rst-yaml-table.lua');
+      const inlineMarkupFilter = resolve(root, 'rst-inline-markup.lua');
       const d2Assets = resolve(root, '.astro', 'd2');
       await mkdir(d2Assets, { recursive: true });
       // Share the mount rules with Pandoc so a game-specific link follows the same URL as its page.
@@ -110,34 +108,27 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
           },
           maxBuffer: 8 * 1024 * 1024,
         };
-        async function convertRst(reader: string, args: string[], source?: string): Promise<string> {
-          const conversion = run('pandoc', [
-            '-f', reader, '-t', 'gfm', '--wrap=none',
-            '--lua-filter', linkFilter, '--lua-filter', d2Filter, '--lua-filter', mathFilter, ...args,
-          ], pandocOptions);
-          if (source !== undefined) conversion.child.stdin?.end(source);
-          try {
-            return (await conversion).stdout;
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-              throw new Error('Install Pandoc and make it available on PATH to render RST pages.', { cause: error });
-            }
-            throw error;
+        const prepared = await renderWidgetDirectives(source, filePath, locale);
+        const hasWidgets = prepared !== source;
+        const conversion = run('pandoc', [
+          '-f', 'rst', '-t', 'gfm', '--wrap=none',
+          '--lua-filter', linkFilter, '--lua-filter', d2Filter, '--lua-filter', inlineMarkupFilter,
+          ...(hasWidgets ? [] : [filePath]),
+        ], pandocOptions);
+        if (hasWidgets) conversion.child.stdin?.end(prepared);
+        const { stdout: markdown } = await conversion.catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') {
+            throw new Error('Install Pandoc and make it available on PATH to render RST pages.', { cause: error });
           }
-        }
-
-        const prepared = prepareInlineCharacteristics(source, filePath);
-        const markdown = prepared.sources.size
-          ? await convertRst('rst', [], prepared.source)
-          : await convertRst('rst', [filePath]);
+          throw error;
+        });
 
         const heading = /^# [^\n]+(?:\n+|$)/.exec(markdown);
         if (!heading) {
           throw new Error(`Pandoc did not render the title of ${filePath} as a level-one heading.`);
         }
 
-        const body = await renderCharacteristics(markdown.slice(heading[0].length), filePath, locale,
-          (table) => convertRst(yamlTableReader, ['--sandbox'], JSON.stringify(table)), prepared.sources);
+        const body = markdown.slice(heading[0].length);
         const fileURL = pathToFileURL(filePath);
         const data = await parseData({
           id, data: { title, menu, sourceRepo: repo, sourcePath }, filePath,
@@ -185,11 +176,12 @@ export function rstPages(section: (typeof siteSections)[number]): Loader {
         watcher.on('all', (event, filePath) => {
           if (event !== 'add' && event !== 'change' && event !== 'unlink') return;
           const absolutePath = resolve(root, filePath);
-          if (characteristicsFilePattern.test(basename(absolutePath))) {
+          if (absolutePath.endsWith('.yaml')) {
+            const directory = dirname(absolutePath);
             pending = pending.then(async () => {
-              for (const locale of siteLocales) {
-                const sibling = entryForPath(resolve(dirname(absolutePath), `index.${locale}.rst`));
-                if (sibling && sourcesById.get(sibling.id)?.has(sibling.filePath)) await loadEntry(sibling);
+              for (const id of sourcesById.keys()) {
+                const entry = uniqueEntry(id);
+                if (entry && dirname(entry.filePath) === directory) await loadEntry(entry);
               }
             }).catch((error: unknown) => logger.error(String(error)));
             return;

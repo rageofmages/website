@@ -1,8 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import { z } from 'astro/zod';
 import { parse as parseYaml } from 'yaml';
-import type { InlineCharacteristics } from './inline-characteristics';
 import { gameDirectories, type SiteLocale } from './site.mjs';
 
 const weaponTypes = ['blade', 'axe', 'bludgeon', 'pike', 'shooting'] as const;
@@ -10,7 +7,7 @@ const schools = ['fire', 'water', 'air', 'earth', 'astral'] as const;
 const damageTypes = [...weaponTypes, ...schools] as const;
 const integer = z.number().int();
 const schoolValues = z.record(z.enum(schools), integer);
-const inlineRst = z.string().trim().min(1).transform((rst) => ({ rst }));
+const inlineRst = z.string().trim().min(1);
 const hiddenSchema = z.object({
   id: integer,
   typeId: integer,
@@ -213,36 +210,14 @@ type HumanCharacteristics = z.infer<typeof humanSchema>;
 type MonsterLevel = z.infer<typeof monsterLevelSchema>;
 type UnitStats = HumanCharacteristics | MonsterLevel;
 type HiddenCharacteristics = z.infer<typeof hiddenSchema>;
-type CharacteristicsKind = InlineCharacteristics['kind'];
 type Stat = keyof typeof statLabels;
-type Cell = string | number | z.infer<typeof inlineRst> | undefined;
+type Cell = string | number | undefined;
 type Row = [label: string, ...values: Cell[]];
 
-interface CharacteristicsTables {
+interface WidgetTable {
   header: (string | number)[];
   main: Row[];
   hidden?: () => Row[];
-}
-
-export interface RstTable {
-  header: string[];
-  rows: (string | z.infer<typeof inlineRst>)[][];
-}
-
-type RenderRstTable = (table: RstTable) => Promise<string>;
-
-async function renderTable(header: (string | number)[], rows: Row[], renderRstTable: RenderRstTable): Promise<string> {
-  const cells = rows
-    .filter(([, ...values]) => values.some((value) => value !== undefined))
-    .map((row) => row.map((value) => typeof value === 'object' ? value : String(value ?? '—')));
-  if (cells.some((row) => row.some((value) => typeof value === 'object'))) {
-    return (await renderRstTable({ header: header.map(String), rows: cells })).trimEnd();
-  }
-  return [
-    header,
-    header.map(() => '---'),
-    ...cells,
-  ].map((row) => `| ${row.join(' | ')} |`).join('\n');
 }
 
 function statValue(profile: UnitStats, stat: Stat, language: number): Cell {
@@ -309,40 +284,46 @@ function monsterHiddenRows(levels: MonsterLevel[], language: number): Row[] {
   ];
 }
 
-function characteristicsTables(kind: CharacteristicsKind, data: unknown, language: number): CharacteristicsTables {
-  const header = [['Characteristic', 'Характеристика'][language], ['Value', 'Значение'][language]];
-  if (kind === 'human') {
-    const profile = humanSchema.parse(data);
-    return {
-      header,
-      main: humanRows(profile, language),
-      hidden: () => hiddenRows([humanHiddenSchema.parse(profile)], language),
-    };
-  }
-  if (kind === 'monster') {
-    const { levels } = monsterSchema.parse(data);
-    return {
-      header: [['Level', 'Уровень'][language], ...levels.map(({ level }) => level)],
-      main: [
-        [classLabel[language], ...levels.map((level) => classNames[level.class][language])],
-        ...statRows(levels, combatStats, language),
-        flagRow(['Bypasses Defense and Absorption', 'Игнорирует защиту и броню'][language],
-          levels.map((level) => level.bypassesDefense), language),
-        ...damageTypes.map<Row>((key) => [resistanceLabels[key][language], ...levels.map((level) => level.resistance[key])]),
-        ...statRows(levels, movementStats, language),
-        [['Notes', 'Примечания'][language], ...levels.map((level) => level.notes)],
-      ],
-      hidden: () => monsterHiddenRows(levels, language),
-    };
-  }
+function characteristicsHeader(language: number): string[] {
+  return language === 0 ? ['Characteristic', 'Value'] : ['Характеристика', 'Значение'];
+}
 
-  const profile = kind === 'material' ? materialSchema.parse(data) : qualitySchema.parse(data);
+function humanCharacteristics(data: unknown, language: number): WidgetTable {
+  const profile = humanSchema.parse(data);
+  return {
+    header: characteristicsHeader(language),
+    main: humanRows(profile, language),
+    hidden: () => hiddenRows([humanHiddenSchema.parse(profile)], language),
+  };
+}
+
+function monsterCharacteristics(data: unknown, language: number): WidgetTable {
+  const { levels } = monsterSchema.parse(data);
+  return {
+    header: [['Level', 'Уровень'][language], ...levels.map(({ level }) => level)],
+    main: [
+      [classLabel[language], ...levels.map((level) => classNames[level.class][language])],
+      ...statRows(levels, combatStats, language),
+      flagRow(['Bypasses Defense and Absorption', 'Игнорирует защиту и броню'][language],
+        levels.map((level) => level.bypassesDefense), language),
+      ...damageTypes.map<Row>((key) => [resistanceLabels[key][language], ...levels.map((level) => level.resistance[key])]),
+      ...statRows(levels, movementStats, language),
+      [['Notes', 'Примечания'][language], ...levels.map((level) => level.notes)],
+    ],
+    hidden: () => monsterHiddenRows(levels, language),
+  };
+}
+
+function modifierCharacteristics(
+  profile: z.infer<typeof materialSchema> | z.infer<typeof qualitySchema>,
+  language: number,
+): WidgetTable {
   const keys = Object.keys(modifierLabels) as Array<keyof typeof modifierLabels>;
   const capacity: Row = 'baseMagicPower' in profile
     ? [['Base enchantment capacity', 'Базовая магическая сила'][language], profile.baseMagicPower]
     : [['Enchantment capacity', 'Магическая сила'][language], `×${profile.magicPowerMultiplier}`];
   return {
-    header,
+    header: characteristicsHeader(language),
     main: [
       [hiddenLabels.id[language], profile.id],
       ...keys.map<Row>((key) => [modifierLabels[key][language], `×${profile[key]}`]),
@@ -351,78 +332,149 @@ function characteristicsTables(kind: CharacteristicsKind, data: unknown, languag
   };
 }
 
-export const characteristicsFilePattern = /^characteristics(?:\.(?:en|ru))?\.yaml$/;
-const characteristicsBlock = /<div class="(human|monster|material|quality)-characteristics"(?: type="([^"]*)")?>\s*([^<>]*?)\s*<\/div>/g;
+type Labels = readonly [english: string, russian: string];
+type Widget = (data: unknown, language: number) => WidgetTable;
 
-async function readSidecar(filePath: string, locale: SiteLocale): Promise<{ source: string; path: string }> {
-  const filenames = [`characteristics.${locale}.yaml`, 'characteristics.yaml'];
-  for (const filename of filenames) {
-    const path = join(dirname(filePath), filename);
-    const source = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    if (source !== undefined) return { source, path };
-  }
-  throw new Error(`Missing characteristics for ${filePath} (expected ${filenames.join(' or ')}).`);
+const identifier = z.number().int().nonnegative();
+const cell = z.union([z.number(), inlineRst]);
+const id = ['Identifier', 'Идентификатор'] as const;
+const equipmentSlot = ['Equipment slot', 'Ячейка экипировки'] as const;
+const requiredClass = ['Required class', 'Требуемый класс'] as const;
+const handling = ['Handling', 'Хват'] as const;
+const baseValue = ['Base value', 'Базовая стоимость'] as const;
+const range = ['Range', 'Дистанция'] as const;
+const spell = ['Spell', 'Заклинание'] as const;
+const spellPower = ['Spell power', 'Мощность заклинания'] as const;
+
+function characteristics(labels: Record<string, Labels>, required: string[] = []): Widget {
+  const fields = Object.entries(labels);
+  const schema = z.strictObject(Object.fromEntries(fields.map(([key]) => [
+    key, key === 'id' ? identifier : required.includes(key) ? cell : cell.optional(),
+  ])));
+  return (data, language) => {
+    const values = schema.parse(data);
+    const rows: Row[] = [];
+    for (const [key, label] of fields) {
+      const value = values[key];
+      if (value !== undefined) rows.push([label[language], value]);
+    }
+    return { header: characteristicsHeader(language), main: rows };
+  };
 }
 
-export async function renderCharacteristics(
-  body: string,
-  filePath: string,
-  locale: SiteLocale,
-  renderRstTable: RenderRstTable,
-  inlineSources: ReadonlyMap<string, InlineCharacteristics>,
-): Promise<string> {
-  const blocks = [...body.matchAll(characteristicsBlock)];
-  const references = new Set(blocks.map(([, , , reference]) => reference));
-  for (const [reference, { line }] of inlineSources) {
-    if (!references.has(reference)) {
-      throw new Error(`Pandoc did not recognize the inline characteristics directive in ${filePath}:${line}.`);
-    }
+const lootSchema = z.strictObject({
+  levels: z.array(z.strictObject({
+    level: z.number().int().positive(),
+    item: cell.optional(),
+    gold: cell,
+  })).nonempty().refine(
+    (levels) => new Set(levels.map(({ level }) => level)).size === levels.length,
+    { message: 'Loot levels must be unique.' },
+  ),
+});
+
+function monsterLoot(data: unknown, language: number): WidgetTable {
+  const levels = lootSchema.parse(data).levels.sort((a, b) => a.level - b.level);
+  const header = [['Level', 'Уровень'][language], ...levels.map(({ level }) => level)];
+  const rows: Row[] = [];
+  if (levels.some(({ item }) => item !== undefined)) {
+    rows.push([['Item in sack', 'Предмет в мешке'][language], ...levels.map(({ item }) => item ?? '—')]);
   }
-  if (!blocks.length) return body;
+  rows.push([['Gold collected from sack', 'Золото при подборе мешка'][language], ...levels.map(({ gold }) => gold)]);
+  return { header, main: rows };
+}
 
-  const kind = blocks[0][1] as CharacteristicsKind;
-  const language = locale === 'ru' ? 1 : 0;
-  const modifier = kind === 'material' || kind === 'quality';
-  const sources = new Map<string, { tables: CharacteristicsTables; path: string }>();
-  const rendered = new Map<string, string>();
-  for (const [markup, blockKind, type, reference] of blocks) {
-    if (rendered.has(markup)) continue;
-    if (kind !== blockKind) {
-      throw new Error(`The characteristics directives in ${filePath} must use the same kind.`);
-    }
-    if (type !== undefined && (type !== 'hidden' || modifier)) {
-      throw new Error(`Unknown ${kind}-characteristics type ${type} in ${filePath}.`);
-    }
-    const inline = inlineSources.get(reference);
-    if (inline && (modifier || inline.kind !== kind)) {
-      throw new Error(`The ${kind}-characteristics directive in ${filePath} cannot use this inline YAML.`);
-    }
-    const sourceKey = inline ? reference : reference.replace(/^\.\//, '');
-    if (!inline && sourceKey !== 'characteristics.yaml') {
-      const alternative = modifier ? '' : ' or contain inline YAML';
-      throw new Error(`The ${kind}-characteristics directive in ${filePath} must reference ./characteristics.yaml${alternative}.`);
-    }
+const widgets = {
+  human: humanCharacteristics,
+  monster: monsterCharacteristics,
+  material: (data, language) => modifierCharacteristics(materialSchema.parse(data), language),
+  quality: (data, language) => modifierCharacteristics(qualitySchema.parse(data), language),
+  item: characteristics({
+    id,
+    quality: ['Quality', 'Качество'],
+    material: ['Material', 'Материал'],
+    shape: ['Shape', 'Форма'],
+    equipmentSlot,
+    requiredClass,
+    handling,
+    baseValue,
+    weight: ['Weight', 'Вес'],
+    attackType: ['Attack type', 'Тип атаки'],
+    physicalDamage: ['Physical damage', 'Физический урон'],
+    attackBonus: ['Attack bonus', 'Бонус к атаке'],
+    defense: ['Defense', 'Защита'],
+    absorption: ['Absorption', 'Броня'],
+    enchantmentCapacity: ['Enchantment capacity', 'Магическая сила'],
+    range,
+    magicSchool: ['Magic school', 'Школа магии'],
+    effect: ['Effect', 'Эффект'],
+    duration: ['Duration (game ticks)', 'Длительность (такты игры)'],
+    spell,
+    spellPower,
+  }),
+  'magic-item': characteristics({
+    spell,
+    spellPower,
+    damage: ['Damage', 'Урон'],
+    damagePerPulse: ['Damage per pulse', 'Урон за срабатывание'],
+    fireResistanceBonus: ['Fire resistance bonus', 'Прибавка к сопротивлению магии огня'],
+    lifeRestored: ['Life restored', 'Восстановление жизни'],
+    spirit: ['Spirit', 'Дух'],
+    range,
+    duration: ['Duration', 'Длительность'],
+    id,
+  }),
+  shape: characteristics({
+    id: ['Shape identifier', 'Идентификатор формы'],
+    category: ['Category', 'Категория'],
+    requiredClass,
+    equipmentSlot,
+    handling,
+    baseValue,
+    baseWeight: ['Base weight', 'Базовый вес'],
+    basePhysicalDamage: ['Base physical damage', 'Базовый физический урон'],
+    baseAttackBonus: ['Base attack bonus', 'Базовый бонус к атаке'],
+    baseDefense: ['Base defense', 'Базовая защита'],
+    baseAbsorption: ['Base absorption', 'Базовая броня'],
+    range,
+    materials: ['Materials', 'Материалы'],
+  }, ['category']),
+  'equipment-slot': characteristics({
+    id: ['Slot identifier', 'Идентификатор ячейки'],
+    availableTo: ['Available to', 'Доступно'],
+  }, ['availableTo']),
+  'monster-loot': monsterLoot,
+  spell: characteristics({
+    id,
+    magicSchool: ['Magic school', 'Сфера магии'],
+    target: ['Target', 'Цель'],
+    blastArea: ['Blast area', 'Область взрыва'],
+    manaCost: ['Mana cost', 'Расход маны'],
+    baseRange: ['Base range', 'Базовая дистанция'],
+    baseDamage: ['Base damage', 'Базовый урон'],
+    baseDamagePerPulse: ['Base damage per pulse', 'Базовый урон за срабатывание'],
+    baseDuration: ['Base duration', 'Базовая длительность'],
+    baseHealing: ['Base healing', 'Базовое восстановление жизни'],
+  }, ['magicSchool', 'target']),
+} satisfies Record<string, Widget>;
 
-    let entry = sources.get(sourceKey);
-    if (!entry) {
-      const { source, path } = inline
-        ? { source: inline.yaml, path: `${filePath}:${inline.line}` }
-        : await readSidecar(filePath, locale);
-      try {
-        entry = { tables: characteristicsTables(kind, parseYaml(source), language), path };
-      } catch (error) {
-        throw new Error(`Invalid ${kind} characteristics in ${path}`, { cause: error });
+export type WidgetName = keyof typeof widgets;
+export const widgetNames = Object.keys(widgets);
+
+export function renderWidget(name: WidgetName, yaml: string, type: string | undefined, locale: SiteLocale): string {
+  const { header, main, hidden } = widgets[name](parseYaml(yaml), locale === 'en' ? 0 : 1);
+  const visible = type === undefined ? main : type === 'hidden' ? hidden?.() : undefined;
+  if (!visible) throw new Error(`Unknown ${name} type ${type}.`);
+  const rows = [header, ...visible.filter(([, ...values]) => values.some((value) => value !== undefined))];
+  const lines = ['.. list-table::', '   :header-rows: 1', ''];
+  for (const row of rows) {
+    for (const [index, value] of row.entries()) {
+      const source = String(value ?? '—').replace(/\r\n?/g, '\n');
+      if (/(?:^|\n)[ \t]*\.\.(?:[ \t]|$)|\n[ \t]*\n/.test(source)) {
+        throw new Error('Expected inline RST in a table cell, without directives or blank lines.');
       }
-      sources.set(sourceKey, entry);
-    }
-    try {
-      const { header, main, hidden } = entry.tables;
-      rendered.set(markup, await renderTable(header, type === 'hidden' ? hidden!() : main, renderRstTable));
-    } catch (error) {
-      throw new Error(`Invalid ${kind} characteristics in ${entry.path}`, { cause: error });
+      lines.push((index === 0 ? '   * - ' : '     - ') + source.replace(/[ \t]*\n[ \t]*/g, ' '));
     }
   }
-  return body.replace(characteristicsBlock, (markup) => rendered.get(markup)!);
+  return lines.join('\n') + '\n';
 }
